@@ -1,5 +1,7 @@
 use dbt_common::{ErrorCode, FsError, fs_err};
-use dbt_common::{FsResult, constants::DBT_CTE_PREFIX, error::MacroSpan, stdfs};
+use dbt_common::{
+    FsResult, constants::DBT_CTE_PREFIX, error::MacroSpan, io_utils::ScratchFs, stdfs,
+};
 use dbt_frontend_common::{error::CodeLocation, span::Span};
 use dbt_schemas::schemas::project::ResolvableConfig;
 use dbt_schemas::schemas::telemetry::NodeType;
@@ -168,7 +170,26 @@ pub fn inject_and_persist_ephemeral_models(
     model_name: &str,
     is_current_model_ephemeral: bool,
     ephemeral_dir: &Path,
+    scratch_fs: Option<&Arc<dyn ScratchFs>>,
 ) -> FsResult<String> {
+    // The ephemeral files go to the injected in-memory `ScratchFs` when one is
+    // set, else to disk (creating the dir).
+    let write_scratch = |path: &Path, contents: String| -> FsResult<()> {
+        if let Some(fs) = scratch_fs {
+            fs.write(path, &contents);
+            return Ok(());
+        }
+        stdfs::create_dir_all(path.parent().unwrap())?;
+        stdfs::write(path, contents)
+    };
+    // A path the `ScratchFs` does not hold falls back to disk.
+    let read_scratch = |path: &Path| -> FsResult<String> {
+        match scratch_fs.and_then(|fs| fs.read(path)) {
+            Some(contents) => Ok(contents),
+            None => stdfs::read_to_string(path),
+        }
+    };
+
     // A model's file is found by the name characters after the CTE prefix
     // (`extract_ephemeral_model_names`). A name with any other character can never be read
     // back, and it can name a path outside `ephemeral_dir`, so its file is not written.
@@ -177,9 +198,8 @@ pub fn inject_and_persist_ephemeral_models(
     if !sql.contains(DBT_CTE_PREFIX) {
         // Write the ephemeral model to the ephemeral directory
         if persist {
-            stdfs::create_dir_all(ephemeral_path.parent().unwrap())?;
-            stdfs::write(
-                ephemeral_path,
+            write_scratch(
+                &ephemeral_path,
                 format!("{DBT_CTE_PREFIX}{model_name} as (\n{sql}\n)"),
             )?;
         }
@@ -197,7 +217,7 @@ pub fn inject_and_persist_ephemeral_models(
 
     for model_name in ephemeral_model_names {
         let ephemeral_path = ephemeral_dir.join(format!("{model_name}.sql"));
-        let ephemeral_sql = match stdfs::read_to_string(&ephemeral_path) {
+        let ephemeral_sql = match read_scratch(&ephemeral_path) {
             Ok(ephemeral_sql) => ephemeral_sql,
             Err(err) if local_ephemeral_cte_names.contains(model_name) => {
                 match stdfs::exists(&ephemeral_path) {
@@ -236,10 +256,9 @@ pub fn inject_and_persist_ephemeral_models(
     // Write all CTEs up to this point for this model for next use.
     // this avoid graph walk for ephemeral models
     if persist {
-        stdfs::create_dir_all(ephemeral_path.parent().unwrap())?;
         let cte_line = format!("{DBT_CTE_PREFIX}{model_name} as (\n{final_sql}\n)");
         all_ctes.push(cte_line);
-        stdfs::write(ephemeral_path, all_ctes.join(sep))?;
+        write_scratch(&ephemeral_path, all_ctes.join(sep))?;
         all_ctes.pop();
     }
 
@@ -1126,6 +1145,7 @@ mod tests {
             "child",
             false,
             ephemeral_dir.path(),
+            None,
         )
         .unwrap();
         let spans = macro_spans_to_macro_span_vec(&macro_spans);
@@ -1224,6 +1244,7 @@ mod tests {
             "reader",
             false,
             dir.path(),
+            None,
         )
         .unwrap_err();
         assert_eq!(err.code, dbt_common::ErrorCode::IoError);
@@ -1250,6 +1271,7 @@ mod tests {
                     name,
                     true,
                     &ephemeral_dir,
+                    None,
                 )
                 .unwrap();
             }
