@@ -1289,4 +1289,25 @@ mod tests {
             assert!(!other.contains("nested"), "{sql}: {other}");
         }
     }
+
+    /// An alias that is a path, relative or absolute, must not become a file
+    /// outside the ephemeral directory (advisory compile-alias-path-write).
+    #[test]
+    fn ephemeral_persist_never_writes_a_path_shaped_alias() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ephemeral_dir = tmp.path().join("target").join("ephemeral");
+        let absolute = tmp.path().join("absolute");
+        for alias in ["../../outside", absolute.to_str().unwrap()] {
+            inject_and_persist_ephemeral_models(
+                "select 1".to_string(),
+                &mut MacroSpans::default(),
+                alias,
+                true,
+                &ephemeral_dir,
+                None,
+            )
+            .unwrap();
+        }
+        assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 0);
+    }
 }
