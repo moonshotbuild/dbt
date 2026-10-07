@@ -1,0 +1,10 @@
+kind: Security
+body: Check that every `target/run` write resolves under the target directory before
+    anything is written or removed. The path is built from names a model or a package
+    controls, and the stale-layout reconciliation deletes a file it finds on the
+    parent chain, so a path outside the project could write and delete there.
+time: 2026-10-07T10:01:00.000000+08:00
+custom:
+    author: joshuataylor
+    issue: ""
+    project: dbt-core
