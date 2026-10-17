@@ -2,7 +2,6 @@ use std::borrow::Cow;
 use std::time::{Duration, Instant};
 
 use dbt_adapter_core::AdapterType;
-use dbt_adbc::Connection;
 use dbt_adbc::bigquery::ERROR_DETAIL_JOB_ERROR_REASON;
 use dbt_adbc::duration::parse_duration;
 use dbt_auth::AdapterConfig;
@@ -11,6 +10,7 @@ use dbt_common::tracing::dbt_emit::emit_info_log_message;
 
 mod databricks;
 mod lake_compute;
+mod postgres;
 mod redshift;
 mod snowflake;
 
@@ -83,6 +83,8 @@ impl ConnectionRetryPolicy {
         let retries_keys: &[&str] = match adapter_type {
             // https://github.com/dbt-labs/dbt-adapters/blob/802d40f0f0eb663c17e5be08d1e3fb2e55b9ee34/dbt-redshift/src/dbt/adapters/redshift/connections.py#L149-L150
             AdapterType::Redshift => &["retries"],
+            // https://github.com/dbt-labs/dbt-adapters/blob/802d40f0f0eb663c17e5be08d1e3fb2e55b9ee34/dbt-postgres/src/dbt/adapters/postgres/connections.py#L236
+            AdapterType::Postgres => &["retries"],
             AdapterType::LakeCompute => &["connect_retries", "retries"],
             _ => &["connect_retries"],
         };
@@ -127,11 +129,11 @@ impl ConnectionRetryPolicy {
     /// - the connect succeeds,
     /// - `attempt >= self.max_retries`, or
     /// - the error is not retryable per [`is_retryable`](Self::is_retryable).
-    pub fn execute(
+    pub fn execute<T>(
         &self,
         config: &AdapterConfig,
-        connect_fn: impl FnMut() -> adbc_core::error::Result<Box<dyn Connection>>,
-    ) -> adbc_core::error::Result<Box<dyn Connection>> {
+        connect_fn: impl FnMut() -> adbc_core::error::Result<T>,
+    ) -> adbc_core::error::Result<T> {
         let total_attempts = self.max_retries.saturating_add(1);
         retry_loop(
             self.max_retries,
@@ -181,6 +183,7 @@ impl ConnectionRetryPolicy {
             Databricks => databricks::is_retryable_databricks_error(config, err),
             Redshift => redshift::is_retryable_redshift_login_error(config, err),
             LakeCompute => lake_compute::is_retryable_lake_compute_error(err),
+            Postgres => postgres::is_retryable_postgres_login_error(config, err),
             // Other adapters don't have a retryable-error criteria implemented here yet.
             _ => false,
         }
@@ -623,7 +626,7 @@ mod tests {
         let policy = test_policy(3, Some(Duration::ZERO));
         let cfg = cfg_default();
         let mut calls: u32 = 0;
-        let result = policy.execute(&cfg, || {
+        let result = policy.execute::<()>(&cfg, || {
             calls += 1;
             Err(adbc_err(Status::IO, "i/o timeout"))
         });
@@ -637,7 +640,7 @@ mod tests {
         let policy = test_policy(5, Some(Duration::ZERO));
         let cfg = cfg_default();
         let mut calls: u32 = 0;
-        let result = policy.execute(&cfg, || {
+        let result = policy.execute::<()>(&cfg, || {
             calls += 1;
             Err(adbc_err(Status::Unauthenticated, "bad creds"))
         });
@@ -654,7 +657,7 @@ mod tests {
         let cfg = cfg_default();
         let mut calls: u32 = 0;
         let start = Instant::now();
-        let _ = policy.execute(&cfg, || {
+        let _ = policy.execute::<()>(&cfg, || {
             calls += 1;
             Err(adbc_err(Status::IO, "i/o timeout"))
         });
@@ -775,6 +778,24 @@ mod tests {
         assert_eq!(
             ConnectionRetryPolicy::new(AdapterType::Redshift, &cfg).max_retries,
             2
+        );
+    }
+
+    #[test]
+    fn postgres_uses_retries_and_ignores_connect_retries() {
+        let mapping = dbt_yaml::Mapping::from_iter([
+            ("connect_retries".into(), 5.into()),
+            ("retries".into(), 3.into()),
+        ]);
+        let cfg = AdapterConfig::new(mapping);
+        assert_eq!(
+            ConnectionRetryPolicy::new(AdapterType::Postgres, &cfg).max_retries,
+            3
+        );
+        let cfg = AdapterConfig::new(dbt_yaml::Mapping::new());
+        assert_eq!(
+            ConnectionRetryPolicy::new(AdapterType::Postgres, &cfg).max_retries,
+            1
         );
     }
 
