@@ -1,0 +1,9 @@
+kind: Fixes
+body: Write Arrow types as Postgres type names Postgres accepts (smallint, bytea,
+    element arrays, text for null), widen unsigned integers to a type that holds
+    their range and keep a timestamp's zone in seeds and unit test fixtures.
+time: 2026-10-17T16:00:00.000000+08:00
+custom:
+    author: joshuataylor
+    issue: ""
+    project: dbt-core
