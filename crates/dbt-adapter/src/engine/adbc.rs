@@ -445,9 +445,16 @@ impl AdbcEngine {
                 Ok(database.clone())
             } else {
                 let database = {
-                    let database = driver
-                        .new_database_with_opts(opts)
-                        .map_err(adbc_error_to_adapter_error)?;
+                    let database = if self.adapter_type == AdapterType::Postgres {
+                        // The Postgres driver connects in AdbcDatabaseInit to read
+                        // the server version and type table, so a transient connect
+                        // failure surfaces here, before the connection retry loop.
+                        ConnectionRetryPolicy::new(self.adapter_type, config)
+                            .execute(config, || driver.new_database_with_opts(opts.clone()))
+                    } else {
+                        driver.new_database_with_opts(opts)
+                    }
+                    .map_err(adbc_error_to_adapter_error)?;
                     Box::new(AdapterDatabase::new(database, Some(auth_method))) as Box<dyn Database>
                 };
                 match self.adapter_type {
