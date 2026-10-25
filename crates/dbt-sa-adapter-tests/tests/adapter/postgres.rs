@@ -1,4 +1,10 @@
 //! PostgreSQL adapter method and feature tests (see the `adapter` module).
+//!
+//! Recording runs each test in a schema named `<test_name>___<timestamp>___`,
+//! 22 characters longer than the test name, and Postgres truncates an
+//! identifier to 63 bytes. A longer name records against a schema whose name
+//! no longer matches the one in the SQL, so keep test names here to 41
+//! characters where the test looks its own schema up in the catalog.
 
 use crate::common::FS_RUNNER;
 
@@ -62,7 +68,6 @@ async fn adapters_postgres_expand_target_column_types() -> FsResult<()> {
 }
 
 #[dbt_runtime::test]
-#[ignore = "fs compile fails: not implemented: 'coerce' for dialect postgresql is not implemented"]
 async fn adapters_postgres_list_schemas() -> FsResult<()> {
     run_fs_record_replay_postgres(current_function_name!(), "tests/data/adapter/list_schemas").await
 }
@@ -241,6 +246,54 @@ async fn adapters_postgres_seed_empty() -> FsResult<()> {
         None,
         &["seed"],
         Some("--empty".to_string()),
+        &[],
+    )
+    .await
+}
+
+/// The schema is listed once (`pg_tables`, `pg_views` and `pg_matviews`, plus
+/// the `pg_depend` links), and both `get_relation` calls are answered from the
+/// relation cache.
+#[dbt_runtime::test]
+async fn adapters_postgres_get_relation_from_cache() -> FsResult<()> {
+    run_fs_record_replay_postgres(
+        current_function_name!(),
+        "tests/data/adapter/get_relation_from_cache",
+    )
+    .await
+}
+
+#[dbt_runtime::test]
+async fn adapters_postgres_relation_no_hydration() -> FsResult<()> {
+    run_fs_record_replay_task_seq(
+        env!("CARGO_MANIFEST_DIR"),
+        &FS_RUNNER,
+        current_function_name!(),
+        "tests/data/adapter/get_relation_no_hydration",
+        AdapterType::Postgres.as_ref(),
+        None,
+        &["run-operation check_get_relation"],
+        None,
+        &[],
+    )
+    .await
+}
+
+/// Postgres records no table last-modified time, so a source with a
+/// freshness config and no `loaded_at_field` is reported as not supported
+/// (as dbt-postgres 1.x does) instead of panicking.
+#[dbt_runtime::test]
+async fn adapters_postgres_metadata_freshness() -> FsResult<()> {
+    run_fs_record_replay_task_seq(
+        env!("CARGO_MANIFEST_DIR"),
+        &FS_RUNNER,
+        current_function_name!(),
+        "tests/data/adapter/metadata_source_freshness",
+        AdapterType::Postgres.as_ref(),
+        None,
+        // run_0 creates the relations the test reads.
+        &["run-operation seed_postgres", "source freshness"],
+        None,
         &[],
     )
     .await
