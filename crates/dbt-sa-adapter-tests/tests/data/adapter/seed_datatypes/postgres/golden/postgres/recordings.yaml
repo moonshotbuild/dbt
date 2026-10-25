@@ -5,25 +5,8 @@
 seed.test.mixed_dtypes:
 - sequence: 0
   type: execute
-  sql: |-
-    select 'table' as type
-    from pg_tables
-    where schemaname = 'adapters_postgres_seed_datatypes'
-    and tablename = 'mixed_dtypes'
-    union all
-    select 'view' as type
-    from pg_views
-    where schemaname = 'adapters_postgres_seed_datatypes'
-    and viewname = 'mixed_dtypes'
-    union all
-    select 'materialized_view' as type
-    from pg_matviews
-    where schemaname = 'adapters_postgres_seed_datatypes'
-    and matviewname = 'mixed_dtypes'
-- sequence: 1
-  type: execute
   sql: create table "postgres"."adapters_postgres_seed_datatypes"."mixed_dtypes" ("id" bigint,"first_name" character varying,"last_name" character varying,"created_at" timestamp without time zone,"birth_date" date,"is_cool" boolean,"net_worth" bigint,"num_employees" bigint,"revenue" double precision,"discount_pct" bigint,"score" bigint)
-- sequence: 2
+- sequence: 1
   type: execute
   sql: |-
     insert into "postgres"."adapters_postgres_seed_datatypes"."mixed_dtypes" ("id", "first_name", "last_name", "created_at", "birth_date", "is_cool", "net_worth", "num_employees", "revenue", "discount_pct", "score") values
@@ -31,25 +14,8 @@ seed.test.mixed_dtypes:
 seed.test.mixed_dtypes_w_schema:
 - sequence: 0
   type: execute
-  sql: |-
-    select 'table' as type
-    from pg_tables
-    where schemaname = 'adapters_postgres_seed_datatypes'
-    and tablename = 'mixed_dtypes_w_schema'
-    union all
-    select 'view' as type
-    from pg_views
-    where schemaname = 'adapters_postgres_seed_datatypes'
-    and viewname = 'mixed_dtypes_w_schema'
-    union all
-    select 'materialized_view' as type
-    from pg_matviews
-    where schemaname = 'adapters_postgres_seed_datatypes'
-    and matviewname = 'mixed_dtypes_w_schema'
-- sequence: 1
-  type: execute
   sql: create table "postgres"."adapters_postgres_seed_datatypes"."mixed_dtypes_w_schema" ("id" INTEGER,"first_name" TEXT,"last_name" VARCHAR(50),"created_at" TIMESTAMP,"birth_date" DATE,"is_cool" BOOLEAN,"net_worth" NUMERIC(12,2),"num_employees" INTEGER,"revenue" FLOAT8,"discount_pct" SMALLINT,"score" REAL)
-- sequence: 2
+- sequence: 1
   type: execute
   sql: |-
     insert into "postgres"."adapters_postgres_seed_datatypes"."mixed_dtypes_w_schema" ("id", "first_name", "last_name", "created_at", "birth_date", "is_cool", "net_worth", "num_employees", "revenue", "discount_pct", "score") values
@@ -58,24 +24,52 @@ seed.test.timestamps:
 - sequence: 0
   type: execute
   sql: |-
-    select 'table' as type
-    from pg_tables
-    where schemaname = 'adapters_postgres_seed_datatypes'
-    and tablename = 'timestamps'
+    select tablename as name, schemaname as schema, 'table' as type
+    from pg_catalog.pg_tables where lower(schemaname) = lower('adapters_postgres_seed_datatypes')
     union all
-    select 'view' as type
-    from pg_views
-    where schemaname = 'adapters_postgres_seed_datatypes'
-    and viewname = 'timestamps'
+    select viewname, schemaname, 'view'
+    from pg_catalog.pg_views where lower(schemaname) = lower('adapters_postgres_seed_datatypes')
     union all
-    select 'materialized_view' as type
-    from pg_matviews
-    where schemaname = 'adapters_postgres_seed_datatypes'
-    and matviewname = 'timestamps'
+    select matviewname, schemaname, 'materialized_view'
+    from pg_catalog.pg_matviews where lower(schemaname) = lower('adapters_postgres_seed_datatypes')
 - sequence: 1
   type: execute
-  sql: create table "postgres"."adapters_postgres_seed_datatypes"."timestamps" ("timestamp_without_timezone" TIMESTAMP)
+  sql: |-
+    with relation as (
+    select
+    pg_class.oid as relation_id,
+    pg_class.relname as relation_name,
+    pg_class.relnamespace as schema_id,
+    pg_namespace.nspname as schema_name
+    from pg_class
+    join pg_namespace
+    on pg_class.relnamespace = pg_namespace.oid
+    where pg_namespace.nspname != 'information_schema'
+    and pg_namespace.nspname not like 'pg\_%'
+    ),
+    dependency as (
+    select distinct
+    coalesce(pg_rewrite.ev_class, pg_depend.objid) as dep_relation_id,
+    pg_depend.refobjid as ref_relation_id
+    from pg_depend
+    left join pg_rewrite
+    on pg_depend.objid = pg_rewrite.oid
+    where coalesce(pg_rewrite.ev_class, pg_depend.objid) != pg_depend.refobjid
+    )
+    select distinct
+    dep.schema_name as dependent_schema,
+    dep.relation_name as dependent_name,
+    ref.schema_name as referenced_schema,
+    ref.relation_name as referenced_name
+    from dependency
+    join relation ref
+    on dependency.ref_relation_id = ref.relation_id
+    join relation dep
+    on dependency.dep_relation_id = dep.relation_id
 - sequence: 2
+  type: execute
+  sql: create table "postgres"."adapters_postgres_seed_datatypes"."timestamps" ("timestamp_without_timezone" TIMESTAMP)
+- sequence: 3
   type: execute
   sql: |-
     insert into "postgres"."adapters_postgres_seed_datatypes"."timestamps" ("timestamp_without_timezone") values
