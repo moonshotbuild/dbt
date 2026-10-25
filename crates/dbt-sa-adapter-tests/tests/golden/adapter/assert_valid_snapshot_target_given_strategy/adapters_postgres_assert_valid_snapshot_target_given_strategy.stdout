@@ -6,8 +6,8 @@ postgres
 None
 non-none call
 none call
-   Started downloading referenced relations
-  Finished [duration] downloading referenced relations
+   Started downloading referenced relations (1 items)
+  Finished [duration] downloading referenced relations (1 items)
  Rendering models/c.sql
 postgres
 "postgres"."adapters_postgres_assert_valid_snapshot_target_given_strategy"."a"
