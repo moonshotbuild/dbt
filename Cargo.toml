@@ -507,7 +507,7 @@ reqwest = { version = "0.12.9", default-features = false, features = [
 # latest version depended on by the version of reqwest-retry in use
 gcloud-auth = { version = "1.1.1", default-features = false, features = [
   "rustls-tls",
-  "jwt-rust-crypto",
+  "jwt-aws-lc-rs",
 ] }
 http = { version = "1.2.0", default-features = false }
 reqwest-middleware = { version = "0.4.2" }
@@ -707,7 +707,7 @@ tonic-prost-build = "0.14.1"
 
 # Security and cryptography dependencies
 ed25519-dalek = { version = "2", features = ["pkcs8", "pem"] }
-jsonwebtoken = { version = "10.4.0", features = ["use_pem", "rust_crypto"] }
+jsonwebtoken = { version = "10.4.0", features = ["use_pem", "aws_lc_rs"] }
 
 # OpenTelemetry (optional embedded OTLP exporter for traces, see dbt-common)
 # Keep the 0.30 OpenTelemetry crates in lockstep. opentelemetry-proto 0.30.1
